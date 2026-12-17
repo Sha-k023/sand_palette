@@ -55,6 +55,33 @@ function resize(){
 const pos=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left-vx)/z,y:(e.clientY-r.top-vy)/z}};
 let tool='push',drag=null,sel=new Set(),loop=[];
 const clearSel=()=>{sel.clear();loop=[];drag=null;};
+const undo=[],UNDO_MAX=30;
+const updateUndo=()=>{$('undo').disabled=!undo.length;};
+function snapshot(){
+  const n=grains.length,x=new Float32Array(n),y=new Float32Array(n),kind=new Array(n);
+  for(let i=0;i<n;i++){const p=grains[i];x[i]=(p.tx??p.x)/W;y[i]=(p.ty??p.y)/H;kind[i]=p.col??p.k;}
+  return{x,y,kind};
+}
+function touch(){
+  if(!drag||!drag.snap)return;
+  undo.push(drag.snap);drag.snap=null;
+  if(undo.length>UNDO_MAX)undo.shift();
+  updateUndo();
+}
+function undoLast(){
+  const s=undo.pop();if(!s)return;
+  moving.clear();clearSel();
+  grains=Array.from(s.kind,(kd,i)=>{
+    const p={x:s.x[i]*W,y:s.y[i]*H,vx:0,vy:0,s:SIZE};
+    if(typeof kd==='string')p.col=kd;else p.k=kd;
+    return p;
+  });
+  updateUndo();
+}
+$('undo').onclick=undoLast;
+addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&$('start').hidden){e.preventDefault();undoLast();}
+});
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
   tool=b.dataset.t;clearSel();
   for(const o of document.querySelectorAll('[data-t]'))o.setAttribute('aria-pressed',o===b);
@@ -65,6 +92,7 @@ function push(a,b){
   const R=size.value/z,len=Math.hypot(b.x-a.x,b.y-a.y);
   if(!len)return;
   const ux=(b.x-a.x)/len,uy=(b.y-a.y)/len;
+  let hit=false;
   for(const p of grains){
     const x=p.x-a.x,y=p.y-a.y,u=x*ux+y*uy,w=y*ux-x*uy;
     if(Math.abs(w)>=R)continue;
@@ -74,7 +102,9 @@ function push(a,b){
     p.x=a.x+ux*nu-uy*w;p.y=a.y+uy*nu+ux*w;
     p.vx=ux*Math.min(len,30)*.12+Math.random()-.5;
     p.vy=uy*Math.min(len,30)*.12+Math.random()-.5;
+    hit=true;
   }
+  if(hit)touch();
 }
 const MAX=20000;
 let dropColor=colors[0];
@@ -94,18 +124,21 @@ function swatches(){
 $('pick').oninput=()=>setColor($('pick').value);
 function drop(m){
   const R=size.value/z*.6;
-  for(let i=0;i<8&&grains.length<MAX;i++){
+  const n=Math.max(1,Math.min(8,Math.round(Math.PI*R*R/(SIZE*SIZE)/6))),v=.4*Math.min(1,R/15);
+  for(let i=0;i<n&&grains.length<MAX;i++){
     const an=Math.random()*Math.PI*2,q=Math.sqrt(Math.random())*R;
-    grains.push({x:m.x+Math.cos(an)*q-SIZE/2,y:m.y+Math.sin(an)*q-SIZE/2,vx:Math.cos(an)*.4,vy:Math.sin(an)*.4,s:SIZE,col:dropColor});
+    grains.push({x:m.x+Math.cos(an)*q-SIZE/2,y:m.y+Math.sin(an)*q-SIZE/2,vx:Math.cos(an)*v,vy:Math.sin(an)*v,s:SIZE,col:dropColor});
   }
 }
 function erase(a,b){
   const R=size.value/z,dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy;
+  const n0=grains.length;
   grains=grains.filter(p=>{
     const x=p.x+p.s/2-a.x,y=p.y+p.s/2-a.y,t=L?Math.max(0,Math.min(1,(x*dx+y*dy)/L)):0;
     if(Math.hypot(x-dx*t,y-dy*t)>=R)return true;
     moving.delete(p);return false;
   });
+  if(grains.length<n0)touch();
 }
 function nearest(m,max){
   let best=null,bd=max;
@@ -123,7 +156,7 @@ function inside(p,poly){
 c.addEventListener('pointerdown',e=>{
   if(drag)return;
   c.setPointerCapture(e.pointerId);
-  const m=pos(e);drag={id:e.pointerId,last:m,mode:tool};
+  const m=pos(e);drag={id:e.pointerId,last:m,mode:tool,snap:snapshot()};
   if(tool==='one'){drag.grain=nearest(m,(e.pointerType==='touch'?26:16)/z);hover=null;if(drag.grain)drag.grain.vx=drag.grain.vy=0;}
   if(tool==='erase')erase(m,m);
   if(tool==='select'){
@@ -138,9 +171,9 @@ c.addEventListener('pointermove',e=>{
   const shift=p=>{p.tx=(p.tx??p.x)+dx;p.ty=(p.ty??p.y)+dy;moving.add(p);};
   if(drag.mode==='push')push(drag.last,m);
   else if(drag.mode==='erase')erase(drag.last,m);
-  else if(drag.mode==='one'&&drag.grain)shift(drag.grain);
+  else if(drag.mode==='one'&&drag.grain){touch();shift(drag.grain);}
   else if(drag.mode==='select'){const s=drag.start;loop=[s,{x:m.x,y:s.y},m,{x:s.x,y:m.y}];}
-  else if(drag.mode==='move'){sel.forEach(shift);loop.forEach(shift);}
+  else if(drag.mode==='move'){touch();sel.forEach(shift);loop.forEach(shift);}
   drag.last=m;
 });
 for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{
@@ -171,6 +204,7 @@ function frame(){
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
   g.setTransform(d*z,0,0,d*z,d*vx,d*vy);
   if(drag&&drag.mode==='scatter'){
+    touch();
     const R=size.value/z,m=drag.last;
     for(const p of grains){
       const x=p.x-m.x,y=p.y-m.y,q=Math.hypot(x,y);
@@ -179,7 +213,7 @@ function frame(){
       p.vx+=Math.cos(an)*sp+x/(q||1)*sp*.5;p.vy+=Math.sin(an)*sp+y/(q||1)*sp*.5;
     }
   }
-  if(drag&&drag.mode==='drop')drop(drag.last);
+  if(drag&&drag.mode==='drop'){touch();drop(drag.last);}
   const B=box(),cx=x=>Math.max(B.l,Math.min(B.r-SIZE,x)),cy=y=>Math.max(B.t,Math.min(B.b-SIZE,y));
   for(const p of grains){
     if(p.x!==cx(p.x)){p.x=cx(p.x);p.vx*=-.5;}
@@ -197,7 +231,7 @@ function frame(){
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -216,13 +250,15 @@ $('lang').onchange=()=>{
 $('go').onclick=()=>{
   COUNT=+$('count').value;SIZE=+$('grain').value;colors=palettes[$('palette').value];
   document.body.style.background=$('back_color').value;
-  home();moving.clear();clearSel();scatter();$('start').hidden=true;
+  home();moving.clear();clearSel();undo.length=0;updateUndo();
+  if($('init').value==='empty')grains=[];else scatter();
+  $('start').hidden=true;
 };
 $('back').onclick=()=>{clearSel();$('start').hidden=false;};
 addEventListener('resize',resize);
 resize();home();frame();
 
-const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color'];
+const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color','init'];
 let saved=null,playing=false,used={};
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function save(){
@@ -244,7 +280,9 @@ function apply(){
   swatches();
 }
 const start=$('go').onclick;
-$('go').onclick=()=>{start();apply();save();};
+$('go').onclick=()=>{start();apply();
+  if($('init').value==='empty')document.querySelector('[data-t=drop]').click();
+  save();};
 $('resume').onclick=()=>{
   for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
   const sand=saved.sand,drops=saved.drops||[],kinds=saved.kinds;
