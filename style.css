@@ -32,3 +32,4 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;oversc
 #colors #swatches button[aria-pressed=true]{outline:3px solid var(--fg);outline-offset:1px}
 #pick{width:36px;height:30px;padding:0;border:0;background:none;cursor:pointer}
 @media (max-width:360px){#colors #swatches button{width:24px;height:24px}}
+#undo:disabled{opacity:.4;cursor:default}
