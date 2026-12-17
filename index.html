@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sand palette</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" aria-label="色砂。ドラッグで動かせます"></canvas>
+<div class="bar">
+  <button data-t="one" aria-pressed="false">1粒ずつ</button>
+  <button data-t="push" aria-pressed="true">押す</button>
+  <button data-t="select" aria-pressed="false">囲んで移動</button>
+  <button data-t="scatter" aria-pressed="false">ばらけ</button>
+  <label id="range">範囲 <input id="size" type="range" min="15" max="120" value="50"></label>
+  <button id="back">タイトル</button>
+</div>
+<div id="start">
+  <h1>sand palette</h1>
+  <label>言語 / Language <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+  <label>粒の数 <select id="count"><option value="2000">少ない</option><option value="6000" selected>ふつう</option><option value="12000">多い</option></select></label>
+  <label>粒の大きさ <select id="grain"><option value="3">小</option><option value="5" selected>中</option><option value="8">大</option></select></label>
+  <label>色合い <select id="palette"><option value="0">カラフル</option><option value="1">夕焼け</option><option value="2">青</option></select></label>
+  <label>背景 <select id="back_color"><option value="#000000">黒</option><option value="#ffffff">白</option><option value="#101a3a">紺</option><option value="#2a1c14">こげ茶</option></select></label>
+  <button id="go">はじめる</button>
+</div>
+<script src="script.js"></script>
+</body>
+</html>
