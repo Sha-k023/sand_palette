@@ -256,7 +256,7 @@ function frame(){
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty','落とせる上限':'Drop limit','あの猫の仕業':'The cat did it'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','あの猫を追いかけて':'Chasing that cat','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty','落とせる上限':'Drop limit','あの猫の仕業':'The cat did it'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
