@@ -65,7 +65,8 @@ function snapshot(){
 function touch(){
   if(!drag||!drag.snap)return;
   undo.push(drag.snap);drag.snap=null;
-  if(undo.length>UNDO_MAX)undo.shift();
+  const lim=Math.min(UNDO_MAX,Math.max(5,Math.floor(2e6/(grains.length||1))));
+  while(undo.length>lim)undo.shift();
   updateUndo();
 }
 function undoLast(){
@@ -90,7 +91,9 @@ function erode(){
     }else others.push(p);
   }
   for(const p of others){
-    if(Math.random()>.05)continue;
+    const r=Math.random();
+    if(r<.0015){p.col=GREEN;delete p.k;continue;}
+    if(r>.05)continue;
     const cx=Math.floor(p.x/cell),cy=Math.floor(p.y/cell);
     let hit=false;
     for(let i=-1;i<=1&&!hit;i++)for(let j=-1;j<=1&&!hit;j++){
@@ -127,7 +130,7 @@ function push(a,b){
   }
   if(hit)touch();
 }
-const MAX=20000;
+let MAX=20000;
 let dropColor=colors[0];
 function setColor(col){
   dropColor=col;$('pick').value=col;
@@ -136,11 +139,11 @@ function setColor(col){
 function swatches(){
   const n=Math.min(7,colors.length);
   $('swatches').replaceChildren(...Array.from({length:n},(_,i)=>{
-    const col=colors[Math.floor(i*colors.length/n)],b=document.createElement('button');
+    const col=creep?GREEN:colors[Math.floor(i*colors.length/n)],b=document.createElement('button');
     b.dataset.c=col;b.style.background=col;b.setAttribute('aria-label',col);b.onclick=()=>setColor(col);
     return b;
   }));
-  setColor(colors[0]);
+  setColor(creep?GREEN:colors[0]);
 }
 $('pick').oninput=()=>setColor($('pick').value);
 function drop(m){
@@ -253,7 +256,7 @@ function frame(){
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty','82af3cに侵食される':'Overrun by 82af3c'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty','落とせる上限':'Drop limit','あの猫の仕業':'The cat did it'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -270,23 +273,23 @@ $('lang').onchange=()=>{
   c.setAttribute('aria-label',en?'Colored sand. Drag to move it':'色砂。ドラッグで動かせます');
 };
 $('go').onclick=()=>{
-  COUNT=+$('count').value;SIZE=+$('grain').value;colors=palettes[$('palette').value];
+  COUNT=+$('count').value;MAX=Math.max(+$('maxg').value,COUNT);SIZE=+$('grain').value;colors=palettes[$('palette').value];
   document.body.style.background=$('back_color').value;
   home();moving.clear();clearSel();undo.length=0;updateUndo();
   creep=$('init').value==='creep';
-  if(creep){
-    const B=box(),N=COUNT;
-    grains=Array.from({length:N},()=>({x:B.l+Math.random()*(B.r-B.l-SIZE),y:B.t+Math.random()*(B.b-B.t-SIZE),vx:0,vy:0,s:SIZE,col:GREEN}));
-    creepR=Math.max(SIZE*5,2*Math.sqrt((B.r-B.l)*(B.b-B.t)/N));
-  }else if($('init').value==='empty')grains=[];
+  if($('init').value==='empty')grains=[];
   else scatter();
+  if(creep){
+    creepR=SIZE*6;
+    for(const p of grains){p.col=GREEN;delete p.k;}
+  }
   $('start').hidden=true;
 };
 $('back').onclick=()=>{clearSel();$('start').hidden=false;};
 addEventListener('resize',resize);
 resize();home();frame();
 
-const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color','init'];
+const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color','init','maxg'];
 let saved=null,playing=false,used={};
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function save(){
