@@ -79,6 +79,27 @@ function undoLast(){
   updateUndo();
 }
 $('undo').onclick=undoLast;
+const GREEN='#82af3c';
+let creep=false,creepR=30,creepTick=0;
+function erode(){
+  const cell=creepR,r2=cell*cell,grid=new Map(),others=[];
+  for(const p of grains){
+    if(p.col===GREEN){
+      const k=(Math.floor(p.x/cell)+5000)*20000+Math.floor(p.y/cell)+5000;
+      let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(p);
+    }else others.push(p);
+  }
+  for(const p of others){
+    if(Math.random()>.05)continue;
+    const cx=Math.floor(p.x/cell),cy=Math.floor(p.y/cell);
+    let hit=false;
+    for(let i=-1;i<=1&&!hit;i++)for(let j=-1;j<=1&&!hit;j++){
+      const a=grid.get((cx+i+5000)*20000+cy+j+5000);if(!a)continue;
+      for(const q of a)if((q.x-p.x)**2+(q.y-p.y)**2<r2){hit=true;break;}
+    }
+    if(hit){p.col=GREEN;delete p.k;}
+  }
+}
 addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&$('start').hidden){e.preventDefault();undoLast();}
 });
@@ -220,18 +241,19 @@ function frame(){
     if(p.y!==cy(p.y)){p.y=cy(p.y);p.vy*=-.5;}
     if(p.tx!==undefined){p.tx=cx(p.tx);p.ty=cy(p.ty);}
   }
+  if(creep&&++creepTick%6===0)erode();
   colors.forEach((col,k)=>{
     g.fillStyle=col;
     for(const p of grains)if(p.k===k)g.fillRect(p.x,p.y,p.s,p.s);
   });
-  for(const p of grains)if(p.col){g.fillStyle=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
+  let last;for(const p of grains)if(p.col){if(p.col!==last)g.fillStyle=last=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
   if(loop.length>1){
     g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
     g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title','1つ戻す':'Undo','初期状態':'Start with','砂あり':'Sand','空っぽ':'Empty','82af3cに侵食される':'Overrun by 82af3c'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -251,7 +273,13 @@ $('go').onclick=()=>{
   COUNT=+$('count').value;SIZE=+$('grain').value;colors=palettes[$('palette').value];
   document.body.style.background=$('back_color').value;
   home();moving.clear();clearSel();undo.length=0;updateUndo();
-  if($('init').value==='empty')grains=[];else scatter();
+  creep=$('init').value==='creep';
+  if(creep){
+    const B=box(),N=COUNT;
+    grains=Array.from({length:N},()=>({x:B.l+Math.random()*(B.r-B.l-SIZE),y:B.t+Math.random()*(B.b-B.t-SIZE),vx:0,vy:0,s:SIZE,col:GREEN}));
+    creepR=Math.max(SIZE*5,2*Math.sqrt((B.r-B.l)*(B.b-B.t)/N));
+  }else if($('init').value==='empty')grains=[];
+  else scatter();
   $('start').hidden=true;
 };
 $('back').onclick=()=>{clearSel();$('start').hidden=false;};
@@ -281,7 +309,7 @@ function apply(){
 }
 const start=$('go').onclick;
 $('go').onclick=()=>{start();apply();
-  if($('init').value==='empty')document.querySelector('[data-t=drop]').click();
+  if($('init').value!=='sand')document.querySelector('[data-t=drop]').click();
   save();};
 $('resume').onclick=()=>{
   for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
