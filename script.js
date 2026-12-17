@@ -49,7 +49,7 @@ function scatter(){
 function resize(){
   const ow=W,oh=H;d=Math.min(devicePixelRatio||1,2);
   W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;
-  if(!grains.length)scatter();
+  if(!ow)scatter();
   else for(const p of grains){p.x*=W/ow;p.y*=H/oh;}
 }
 const pos=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left-vx)/z,y:(e.clientY-r.top-vy)/z}};
@@ -58,7 +58,7 @@ const clearSel=()=>{sel.clear();loop=[];drag=null;};
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
   tool=b.dataset.t;clearSel();
   for(const o of document.querySelectorAll('[data-t]'))o.setAttribute('aria-pressed',o===b);
-  document.getElementById('range').hidden=!['push','scatter','drop'].includes(tool);
+  document.getElementById('range').hidden=!['push','scatter','drop','erase'].includes(tool);
   $('colors').hidden=tool!=='drop';
 };
 function push(a,b){
@@ -99,6 +99,14 @@ function drop(m){
     grains.push({x:m.x+Math.cos(an)*q-SIZE/2,y:m.y+Math.sin(an)*q-SIZE/2,vx:Math.cos(an)*.4,vy:Math.sin(an)*.4,s:SIZE,col:dropColor});
   }
 }
+function erase(a,b){
+  const R=size.value/z,dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy;
+  grains=grains.filter(p=>{
+    const x=p.x+p.s/2-a.x,y=p.y+p.s/2-a.y,t=L?Math.max(0,Math.min(1,(x*dx+y*dy)/L)):0;
+    if(Math.hypot(x-dx*t,y-dy*t)>=R)return true;
+    moving.delete(p);return false;
+  });
+}
 function nearest(m,max){
   let best=null,bd=max;
   for(const p of grains){const d=Math.hypot(p.x+p.s/2-m.x,p.y+p.s/2-m.y);if(d<bd){bd=d;best=p;}}
@@ -117,6 +125,7 @@ c.addEventListener('pointerdown',e=>{
   c.setPointerCapture(e.pointerId);
   const m=pos(e);drag={id:e.pointerId,last:m,mode:tool};
   if(tool==='one'){drag.grain=nearest(m,(e.pointerType==='touch'?26:16)/z);hover=null;if(drag.grain)drag.grain.vx=drag.grain.vy=0;}
+  if(tool==='erase')erase(m,m);
   if(tool==='select'){
     if(sel.size&&(inside(m,loop)||nearest(m,14/z)&&sel.has(nearest(m,14/z))))drag.mode='move';
     else{clearSel();drag={id:e.pointerId,last:m,start:m,mode:'select'};}
@@ -128,6 +137,7 @@ c.addEventListener('pointermove',e=>{
   const m=pos(e),dx=m.x-drag.last.x,dy=m.y-drag.last.y;
   const shift=p=>{p.tx=(p.tx??p.x)+dx;p.ty=(p.ty??p.y)+dy;moving.add(p);};
   if(drag.mode==='push')push(drag.last,m);
+  else if(drag.mode==='erase')erase(drag.last,m);
   else if(drag.mode==='one'&&drag.grain)shift(drag.grain);
   else if(drag.mode==='select'){const s=drag.start;loop=[s,{x:m.x,y:s.y},m,{x:s.x,y:m.y}];}
   else if(drag.mode==='move'){sel.forEach(shift);loop.forEach(shift);}
@@ -176,20 +186,18 @@ function frame(){
     if(p.y!==cy(p.y)){p.y=cy(p.y);p.vy*=-.5;}
     if(p.tx!==undefined){p.tx=cx(p.tx);p.ty=cy(p.ty);}
   }
-  let base=grains.findIndex(p=>p.col);
-  if(base<0)base=grains.length;
   colors.forEach((col,k)=>{
     g.fillStyle=col;
-    for(let i=k;i<base;i+=colors.length){const p=grains[i];g.fillRect(p.x,p.y,p.s,p.s);}
+    for(const p of grains)if(p.k===k)g.fillRect(p.x,p.y,p.s,p.s);
   });
-  for(let i=base;i<grains.length;i++){const p=grains[i];g.fillStyle=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
+  for(const p of grains)if(p.col){g.fillStyle=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
   if(loop.length>1){
     g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
     g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','消す':'Erase','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -223,7 +231,8 @@ function save(){
   if(playing){
     Object.assign(data,used);
     data.sand=grains.flatMap(p=>[+(p.x/W).toFixed(4),+(p.y/H).toFixed(4)]);
-    data.drops=grains.filter(p=>p.col).map(p=>p.col);
+    data.kinds=grains.map(p=>p.col??p.k);
+    delete data.drops;
   }
   saved=data;
   try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
@@ -238,11 +247,14 @@ const start=$('go').onclick;
 $('go').onclick=()=>{start();apply();save();};
 $('resume').onclick=()=>{
   for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
-  const sand=saved.sand,drops=saved.drops||[];
+  const sand=saved.sand,drops=saved.drops||[],kinds=saved.kinds;
   start();apply();
   grains=Array.from({length:sand.length/2},(_,i)=>({x:sand[i*2]*W,y:sand[i*2+1]*H,vx:0,vy:0,s:SIZE,k:i%colors.length}));
   const first=grains.length-drops.length;
-  drops.forEach((col,i)=>grains[first+i].col=col);
+  drops.forEach((col,i)=>{const p=grains[first+i];p.col=col;delete p.k;});
+  if(kinds)grains.forEach((p,i)=>{
+    if(typeof kinds[i]==='string'){p.col=kinds[i];delete p.k;}else p.k=kinds[i];
+  });
 };
 $('back').onclick=()=>{save();playing=false;clearSel();$('start').hidden=false;};
 const language=$('lang').onchange;
