@@ -197,7 +197,7 @@ function save(){
   }
   saved=data;
   try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
-  $('resume').hidden=!data.sand;
+  $('resume').disabled=!data.sand;
 }
 function apply(){
   used=Object.fromEntries(IDS.slice(1).map(id=>[id,$(id).value]));
@@ -219,7 +219,7 @@ if(saved){
   for(const id of IDS)if(saved[id])$(id).value=saved[id];
   if(saved.lang==='en')language();
 }
-$('resume').hidden=!(saved&&saved.sand);
+$('resume').disabled=!(saved&&saved.sand);
 setInterval(()=>{if(playing)save();},3000);
 addEventListener('pagehide',()=>{if(playing)save();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)save();});
