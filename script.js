@@ -161,7 +161,7 @@ function frame(){
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -184,3 +184,42 @@ $('go').onclick=()=>{
 $('back').onclick=()=>{clearSel();$('start').hidden=false;};
 addEventListener('resize',resize);
 resize();home();frame();
+
+const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color'];
+let saved=null,playing=false,used={};
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+function save(){
+  const data=saved||{};
+  data.lang=$('lang').value;
+  if(playing){
+    Object.assign(data,used);
+    data.sand=grains.flatMap(p=>[+(p.x/W).toFixed(4),+(p.y/H).toFixed(4)]);
+  }
+  saved=data;
+  try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
+  $('resume').hidden=!data.sand;
+}
+function apply(){
+  used=Object.fromEntries(IDS.slice(1).map(id=>[id,$(id).value]));
+  playing=true;
+}
+const start=$('go').onclick;
+$('go').onclick=()=>{start();apply();save();};
+$('resume').onclick=()=>{
+  for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
+  const sand=saved.sand;
+  start();apply();
+  grains=Array.from({length:sand.length/2},(_,i)=>({x:sand[i*2]*W,y:sand[i*2+1]*H,vx:0,vy:0,s:SIZE,k:i%colors.length}));
+};
+$('back').onclick=()=>{save();playing=false;clearSel();$('start').hidden=false;};
+const language=$('lang').onchange;
+$('lang').onchange=()=>{language();save();};
+saved=read();
+if(saved){
+  for(const id of IDS)if(saved[id])$(id).value=saved[id];
+  if(saved.lang==='en')language();
+}
+$('resume').hidden=!(saved&&saved.sand);
+setInterval(()=>{if(playing)save();},3000);
+addEventListener('pagehide',()=>{if(playing)save();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)save();});
