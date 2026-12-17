@@ -58,7 +58,8 @@ const clearSel=()=>{sel.clear();loop=[];drag=null;};
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
   tool=b.dataset.t;clearSel();
   for(const o of document.querySelectorAll('[data-t]'))o.setAttribute('aria-pressed',o===b);
-  document.getElementById('range').hidden=tool!=='push'&&tool!=='scatter';
+  document.getElementById('range').hidden=!['push','scatter','drop'].includes(tool);
+  $('colors').hidden=tool!=='drop';
 };
 function push(a,b){
   const R=size.value/z,len=Math.hypot(b.x-a.x,b.y-a.y);
@@ -73,6 +74,29 @@ function push(a,b){
     p.x=a.x+ux*nu-uy*w;p.y=a.y+uy*nu+ux*w;
     p.vx=ux*Math.min(len,30)*.12+Math.random()-.5;
     p.vy=uy*Math.min(len,30)*.12+Math.random()-.5;
+  }
+}
+const MAX=20000;
+let dropColor=colors[0];
+function setColor(col){
+  dropColor=col;$('pick').value=col;
+  for(const o of $('swatches').children)o.setAttribute('aria-pressed',o.dataset.c===col);
+}
+function swatches(){
+  const n=Math.min(7,colors.length);
+  $('swatches').replaceChildren(...Array.from({length:n},(_,i)=>{
+    const col=colors[Math.floor(i*colors.length/n)],b=document.createElement('button');
+    b.dataset.c=col;b.style.background=col;b.setAttribute('aria-label',col);b.onclick=()=>setColor(col);
+    return b;
+  }));
+  setColor(colors[0]);
+}
+$('pick').oninput=()=>setColor($('pick').value);
+function drop(m){
+  const R=size.value/z*.6;
+  for(let i=0;i<8&&grains.length<MAX;i++){
+    const an=Math.random()*Math.PI*2,q=Math.sqrt(Math.random())*R;
+    grains.push({x:m.x+Math.cos(an)*q-SIZE/2,y:m.y+Math.sin(an)*q-SIZE/2,vx:Math.cos(an)*.4,vy:Math.sin(an)*.4,s:SIZE,col:dropColor});
   }
 }
 function nearest(m,max){
@@ -145,23 +169,27 @@ function frame(){
       p.vx+=Math.cos(an)*sp+x/(q||1)*sp*.5;p.vy+=Math.sin(an)*sp+y/(q||1)*sp*.5;
     }
   }
+  if(drag&&drag.mode==='drop')drop(drag.last);
   const B=box(),cx=x=>Math.max(B.l,Math.min(B.r-SIZE,x)),cy=y=>Math.max(B.t,Math.min(B.b-SIZE,y));
   for(const p of grains){
     if(p.x!==cx(p.x)){p.x=cx(p.x);p.vx*=-.5;}
     if(p.y!==cy(p.y)){p.y=cy(p.y);p.vy*=-.5;}
     if(p.tx!==undefined){p.tx=cx(p.tx);p.ty=cy(p.ty);}
   }
+  let base=grains.findIndex(p=>p.col);
+  if(base<0)base=grains.length;
   colors.forEach((col,k)=>{
     g.fillStyle=col;
-    for(let i=k;i<grains.length;i+=colors.length){const p=grains[i];g.fillRect(p.x,p.y,p.s,p.s);}
+    for(let i=k;i<base;i+=colors.length){const p=grains[i];g.fillRect(p.x,p.y,p.s,p.s);}
   });
+  for(let i=base;i<grains.length;i++){const p=grains[i];g.fillStyle=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
   if(loop.length>1){
     g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
     g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
   }
   requestAnimationFrame(frame);
 }
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
+const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','落とす':'Drop','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
 let texts;
 $('lang').onchange=()=>{
   if(!texts){
@@ -174,6 +202,7 @@ $('lang').onchange=()=>{
   const en=$('lang').value==='en';
   document.documentElement.lang=$('lang').value;
   for(const [n,ja] of texts)n.nodeValue=en?EN[ja.trim()]+(ja.endsWith(' ')?' ':''):ja;
+  $('pick').setAttribute('aria-label',en?'Custom color':'好きな色');
   c.setAttribute('aria-label',en?'Colored sand. Drag to move it':'色砂。ドラッグで動かせます');
 };
 $('go').onclick=()=>{
@@ -194,6 +223,7 @@ function save(){
   if(playing){
     Object.assign(data,used);
     data.sand=grains.flatMap(p=>[+(p.x/W).toFixed(4),+(p.y/H).toFixed(4)]);
+    data.drops=grains.filter(p=>p.col).map(p=>p.col);
   }
   saved=data;
   try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
@@ -202,14 +232,17 @@ function save(){
 function apply(){
   used=Object.fromEntries(IDS.slice(1).map(id=>[id,$(id).value]));
   playing=true;
+  swatches();
 }
 const start=$('go').onclick;
 $('go').onclick=()=>{start();apply();save();};
 $('resume').onclick=()=>{
   for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
-  const sand=saved.sand;
+  const sand=saved.sand,drops=saved.drops||[];
   start();apply();
   grains=Array.from({length:sand.length/2},(_,i)=>({x:sand[i*2]*W,y:sand[i*2+1]*H,vx:0,vy:0,s:SIZE,k:i%colors.length}));
+  const first=grains.length-drops.length;
+  drops.forEach((col,i)=>grains[first+i].col=col);
 };
 $('back').onclick=()=>{save();playing=false;clearSel();$('start').hidden=false;};
 const language=$('lang').onchange;
