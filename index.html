@@ -1,225 +1,36 @@
-const c=document.getElementById('c'),g=c.getContext('2d'),size=document.getElementById('size');
-const palettes=[
-  ['#ff4d6d','#ff9f1c','#ffd60a','#2ec46f','#00b4d8','#4361ee','#b5179e'],
-  ['#ffd166','#ffb03a','#ff8c42','#ff5e5b','#e63962','#b23a7a','#7b3f8c'],
-  ['#caf0f8','#ade8f4','#90e0ef','#48cae4','#00b4d8','#0096c7','#0077b6','#023e8a','#89c2ff','#4ea8ff','#1e90ff','#4361ee','#3a0ca3','#1d4ed8','#5e7ce2']];
-let colors=palettes[0],COUNT=6000,SIZE=5;
-const $=id=>document.getElementById(id);
-let W,H,d=1,z=1,vx=0,vy=0,grains=[];
-const HOME=.5,MIN=.5;
-let tz=1,tvx=0,tvy=0,hover=null;
-const moving=new Set();
-function zoomTo(nz,mx,my,px=0,py=0){
-  nz=Math.max(MIN,Math.min(8,nz));
-  tvx=mx-(mx-tvx)*nz/tz+px;tvy=my-(my-tvy)*nz/tz+py;tz=nz;
-  const B=box(),bm=document.querySelector('.bar').offsetHeight+24;
-  tvx=Math.max(W-8-B.r*tz,Math.min(8-B.l*tz,tvx));
-  tvy=Math.max(H-bm-B.b*tz,Math.min(8-B.t*tz,tvy));
-}
-c.addEventListener('wheel',e=>{
-  e.preventDefault();
-  const r=c.getBoundingClientRect();
-  zoomTo(tz*Math.exp(-e.deltaY*(e.deltaMode?.05:.0015)),e.clientX-r.left,e.clientY-r.top);
-},{passive:false});
-const fingers=new Map();let pinch=null;
-const two=()=>{const [a,b]=[...fingers.values()],r=c.getBoundingClientRect();
-  return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2-r.left,y:(a.y+b.y)/2-r.top};};
-c.addEventListener('pointerdown',e=>{
-  if(e.pointerType!=='touch')return;
-  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(fingers.size>1){e.stopImmediatePropagation();if(fingers.size===2){drag=null;if(!sel.size)loop=[];pinch=two();}}
-},true);
-c.addEventListener('pointermove',e=>{
-  if(!fingers.has(e.pointerId))return;
-  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pinch&&fingers.size===2){const n=two();zoomTo(tz*n.d/pinch.d,n.x,n.y,n.x-pinch.x,n.y-pinch.y);pinch=n;}
-},true);
-for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{fingers.delete(e.pointerId);if(fingers.size<2)pinch=null;},true);
-function scatter(){
-  const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(Math.random()*Math.PI*2);
-  const S=Math.min(W,H),spots=Array.from({length:25},()=>({x:W/2+gauss()*S*.28,y:H/2+gauss()*S*.28,r:S*(.02+Math.random()*.1)}));
-  grains=Array.from({length:COUNT},(_,i)=>{
-    const q=Math.random()<.65?spots[Math.floor(Math.random()*spots.length)]:{x:W/2,y:H/2,r:S*.45};
-    let x=q.x+gauss()*q.r,y=q.y+gauss()*q.r;
-    const B=box();
-    if(x<B.l||x>B.r||y<B.t||y>B.b){x=B.l+Math.random()*(B.r-B.l);y=B.t+Math.random()*(B.b-B.t);}
-    return{x,y,vx:0,vy:0,s:SIZE,k:i%colors.length};
-  });
-}
-function resize(){
-  const ow=W,oh=H;d=Math.min(devicePixelRatio||1,2);
-  W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;
-  if(!grains.length)scatter();
-  else for(const p of grains){p.x*=W/ow;p.y*=H/oh;}
-}
-const pos=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left-vx)/z,y:(e.clientY-r.top-vy)/z}};
-let tool='push',drag=null,sel=new Set(),loop=[];
-const clearSel=()=>{sel.clear();loop=[];drag=null;};
-for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
-  tool=b.dataset.t;clearSel();
-  for(const o of document.querySelectorAll('[data-t]'))o.setAttribute('aria-pressed',o===b);
-  document.getElementById('range').hidden=tool!=='push'&&tool!=='scatter';
-};
-function push(a,b){
-  const R=size.value/z,len=Math.hypot(b.x-a.x,b.y-a.y);
-  if(!len)return;
-  const ux=(b.x-a.x)/len,uy=(b.y-a.y)/len;
-  for(const p of grains){
-    const x=p.x-a.x,y=p.y-a.y,u=x*ux+y*uy,w=y*ux-x*uy;
-    if(Math.abs(w)>=R)continue;
-    const h=Math.sqrt(R*R-w*w);
-    if(u<-h||u>len+h)continue;
-    const nu=len+h+Math.random()*R*.25;
-    p.x=a.x+ux*nu-uy*w;p.y=a.y+uy*nu+ux*w;
-    p.vx=ux*Math.min(len,30)*.12+Math.random()-.5;
-    p.vy=uy*Math.min(len,30)*.12+Math.random()-.5;
-  }
-}
-function nearest(m,max){
-  let best=null,bd=max;
-  for(const p of grains){const d=Math.hypot(p.x+p.s/2-m.x,p.y+p.s/2-m.y);if(d<bd){bd=d;best=p;}}
-  return best;
-}
-function inside(p,poly){
-  let hit=false;
-  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
-    const a=poly[i],b=poly[j];
-    if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)hit=!hit;
-  }
-  return hit;
-}
-c.addEventListener('pointerdown',e=>{
-  if(drag)return;
-  c.setPointerCapture(e.pointerId);
-  const m=pos(e);drag={id:e.pointerId,last:m,mode:tool};
-  if(tool==='one'){drag.grain=nearest(m,(e.pointerType==='touch'?26:16)/z);hover=null;if(drag.grain)drag.grain.vx=drag.grain.vy=0;}
-  if(tool==='select'){
-    if(sel.size&&(inside(m,loop)||nearest(m,14/z)&&sel.has(nearest(m,14/z))))drag.mode='move';
-    else{clearSel();drag={id:e.pointerId,last:m,start:m,mode:'select'};}
-  }
-});
-c.addEventListener('pointermove',e=>{
-  if(!drag)return;
-  if(drag.id!==e.pointerId)return;
-  const m=pos(e),dx=m.x-drag.last.x,dy=m.y-drag.last.y;
-  const shift=p=>{p.tx=(p.tx??p.x)+dx;p.ty=(p.ty??p.y)+dy;moving.add(p);};
-  if(drag.mode==='push')push(drag.last,m);
-  else if(drag.mode==='one'&&drag.grain)shift(drag.grain);
-  else if(drag.mode==='select'){const s=drag.start;loop=[s,{x:m.x,y:s.y},m,{x:s.x,y:m.y}];}
-  else if(drag.mode==='move'){sel.forEach(shift);loop.forEach(shift);}
-  drag.last=m;
-});
-for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{
-  if(!drag||drag.id!==e.pointerId)return;
-  if(drag.mode==='select'){
-    for(const p of grains)if(inside(p,loop)){p.vx=p.vy=0;sel.add(p);}
-    if(!sel.size)loop=[];
-  }
-  drag=null;
-});
-function box(){
-  const V=(1-MIN)/2;
-  return{l:(8-W*V)/MIN,t:(8-H*V)/MIN,r:(W-8-W*V)/MIN,b:(H-document.querySelector('.bar').offsetHeight-24-H*V)/MIN};
-}
-function home(){z=tz=HOME;vx=tvx=W*(1-HOME)/2;vy=tvy=H*(1-HOME)/2;}
-function frame(){
-  z+=(tz-z)*.2;vx+=(tvx-vx)*.2;vy+=(tvy-vy)*.2;
-  for(const p of moving){
-    p.x+=(p.tx-p.x)*.35;p.y+=(p.ty-p.y)*.35;
-    if(Math.abs(p.tx-p.x)+Math.abs(p.ty-p.y)<.05){p.x=p.tx;p.y=p.ty;delete p.tx;delete p.ty;moving.delete(p);}
-  }
-  for(const p of grains){
-    if(p.vx||p.vy){
-      p.x+=p.vx;p.y+=p.vy;p.vx*=.9;p.vy*=.9;
-      if(Math.abs(p.vx)+Math.abs(p.vy)<.05)p.vx=p.vy=0;
-    }
-  }
-  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
-  g.setTransform(d*z,0,0,d*z,d*vx,d*vy);
-  if(drag&&drag.mode==='scatter'){
-    const R=size.value/z,m=drag.last;
-    for(const p of grains){
-      const x=p.x-m.x,y=p.y-m.y,q=Math.hypot(x,y);
-      if(q>=R)continue;
-      const an=Math.random()*Math.PI*2,sp=(1-q/R)*3;
-      p.vx+=Math.cos(an)*sp+x/(q||1)*sp*.5;p.vy+=Math.sin(an)*sp+y/(q||1)*sp*.5;
-    }
-  }
-  const B=box(),cx=x=>Math.max(B.l,Math.min(B.r-SIZE,x)),cy=y=>Math.max(B.t,Math.min(B.b-SIZE,y));
-  for(const p of grains){
-    if(p.x!==cx(p.x)){p.x=cx(p.x);p.vx*=-.5;}
-    if(p.y!==cy(p.y)){p.y=cy(p.y);p.vy*=-.5;}
-    if(p.tx!==undefined){p.tx=cx(p.tx);p.ty=cy(p.ty);}
-  }
-  colors.forEach((col,k)=>{
-    g.fillStyle=col;
-    for(let i=k;i<grains.length;i+=colors.length){const p=grains[i];g.fillRect(p.x,p.y,p.s,p.s);}
-  });
-  if(loop.length>1){
-    g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
-    g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
-  }
-  requestAnimationFrame(frame);
-}
-const EN={'粒の数':'Grains','少ない':'Few','ふつう':'Normal','多い':'Many','粒の大きさ':'Grain size','小':'Small','中':'Medium','大':'Large','色合い':'Colors','カラフル':'Colorful','夕焼け':'Sunset','青':'Blue','背景':'Background','黒':'Black','白':'White','紺':'Navy','こげ茶':'Brown','はじめる':'Start','つづきから':'Continue','1粒ずつ':'One grain','押す':'Push','囲んで移動':'Box move','ばらけ':'Scatter','範囲':'Range','タイトル':'Title'};
-let texts;
-$('lang').onchange=()=>{
-  if(!texts){
-    texts=[];
-    for(const root of [$('start'),document.querySelector('.bar')]){
-      const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-      for(let n;n=w.nextNode();)if(EN[n.nodeValue.trim()])texts.push([n,n.nodeValue]);
-    }
-  }
-  const en=$('lang').value==='en';
-  document.documentElement.lang=$('lang').value;
-  for(const [n,ja] of texts)n.nodeValue=en?EN[ja.trim()]+(ja.endsWith(' ')?' ':''):ja;
-  c.setAttribute('aria-label',en?'Colored sand. Drag to move it':'色砂。ドラッグで動かせます');
-};
-$('go').onclick=()=>{
-  COUNT=+$('count').value;SIZE=+$('grain').value;colors=palettes[$('palette').value];
-  document.body.style.background=$('back_color').value;
-  home();moving.clear();clearSel();scatter();$('start').hidden=true;
-};
-$('back').onclick=()=>{clearSel();$('start').hidden=false;};
-addEventListener('resize',resize);
-resize();home();frame();
-
-const KEY='sand-palette',IDS=['lang','count','grain','palette','back_color'];
-let saved=null,playing=false,used={};
-const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
-function save(){
-  const data=saved||{};
-  data.lang=$('lang').value;
-  if(playing){
-    Object.assign(data,used);
-    data.sand=grains.flatMap(p=>[+(p.x/W).toFixed(4),+(p.y/H).toFixed(4)]);
-  }
-  saved=data;
-  try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
-  $('resume').disabled=!data.sand;
-}
-function apply(){
-  used=Object.fromEntries(IDS.slice(1).map(id=>[id,$(id).value]));
-  playing=true;
-}
-const start=$('go').onclick;
-$('go').onclick=()=>{start();apply();save();};
-$('resume').onclick=()=>{
-  for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
-  const sand=saved.sand;
-  start();apply();
-  grains=Array.from({length:sand.length/2},(_,i)=>({x:sand[i*2]*W,y:sand[i*2+1]*H,vx:0,vy:0,s:SIZE,k:i%colors.length}));
-};
-$('back').onclick=()=>{save();playing=false;clearSel();$('start').hidden=false;};
-const language=$('lang').onchange;
-$('lang').onchange=()=>{language();save();};
-saved=read();
-if(saved){
-  for(const id of IDS)if(saved[id])$(id).value=saved[id];
-  if(saved.lang==='en')language();
-}
-$('resume').disabled=!(saved&&saved.sand);
-setInterval(()=>{if(playing)save();},3000);
-addEventListener('pagehide',()=>{if(playing)save();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)save();});
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sand palette</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" aria-label="色砂。ドラッグで動かせます"></canvas>
+<div class="bar">
+  <div id="colors" hidden><span id="swatches"></span><input id="pick" type="color" value="#ff4d6d" aria-label="好きな色"></div>
+  <button data-t="drop" aria-pressed="false">落とす</button>
+  <button data-t="erase" aria-pressed="false">消す</button>
+  <button data-t="one" aria-pressed="false">1粒ずつ</button>
+  <button data-t="push" aria-pressed="true">押す</button>
+  <button data-t="select" aria-pressed="false">囲んで移動</button>
+  <button data-t="scatter" aria-pressed="false">ばらけ</button>
+  <button id="undo" disabled>1つ戻す</button>
+  <label id="range">範囲 <input id="size" type="range" min="3" max="120" value="50"></label>
+  <button id="back">タイトル</button>
+</div>
+<div id="start">
+  <h1>sand palette</h1>
+  <label>言語 / Language <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+  <label>粒の数 <select id="count"><option value="2000">少ない</option><option value="6000" selected>ふつう</option><option value="12000">多い</option></select></label>
+  <label>粒の大きさ <select id="grain"><option value="3">小</option><option value="5" selected>中</option><option value="8">大</option></select></label>
+  <label>色合い <select id="palette"><option value="0">カラフル</option><option value="1">夕焼け</option><option value="2">青</option></select></label>
+  <label>背景 <select id="back_color"><option value="#000000">黒</option><option value="#ffffff">白</option><option value="#101a3a">紺</option><option value="#2a1c14">こげ茶</option></select></label>
+  <label>初期状態 <select id="init"><option value="sand" selected>砂あり</option><option value="empty">空っぽ</option><option value="creep">あの猫の仕業</option></select></label>
+  <label>落とせる上限 <select id="maxg"><option value="10000">10000</option><option value="20000" selected>20000</option><option value="30000">30000</option><option value="50000">50000</option><option value="100000">100000</option></select></label>
+  <div class="row"><button id="go">はじめる</button><button id="resume" disabled>つづきから</button></div>
+</div>
+<script src="script.js"></script>
+</body>
+</html>
