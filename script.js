@@ -5,6 +5,10 @@ const palettes=[
   ['#caf0f8','#ade8f4','#90e0ef','#48cae4','#00b4d8','#0096c7','#0077b6','#023e8a','#89c2ff','#4ea8ff','#1e90ff','#4361ee','#3a0ca3','#1d4ed8','#5e7ce2']];
 let colors=palettes[0],COUNT=6000,SIZE=5;
 const $=id=>document.getElementById(id);
+const bar=document.querySelector('.bar');
+let barH=0,dirty=true,clampAll=true,changed=false,fc=0;
+const redraw=()=>{dirty=true;};
+const G=(x,y,vx,vy,k,col)=>({x,y,vx,vy,s:SIZE,k,col,tx:undefined,ty:undefined});
 let W,H,d=1,z=1,vx=0,vy=0,grains=[];
 const HOME=.5,MIN=.5;
 let tz=1,tvx=0,tvy=0,hover=null;
@@ -12,7 +16,7 @@ const moving=new Set();
 function zoomTo(nz,mx,my,px=0,py=0){
   nz=Math.max(MIN,Math.min(8,nz));
   tvx=mx-(mx-tvx)*nz/tz+px;tvy=my-(my-tvy)*nz/tz+py;tz=nz;
-  const B=box(),bm=document.querySelector('.bar').offsetHeight+24;
+  const B=box(),bm=barH+24;
   tvx=Math.max(W-8-B.r*tz,Math.min(8-B.l*tz,tvx));
   tvy=Math.max(H-bm-B.b*tz,Math.min(8-B.t*tz,tvy));
 }
@@ -38,17 +42,18 @@ for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{fingers.de
 function scatter(){
   const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(Math.random()*Math.PI*2);
   const S=Math.min(W,H),spots=Array.from({length:25},()=>({x:W/2+gauss()*S*.28,y:H/2+gauss()*S*.28,r:S*(.02+Math.random()*.1)}));
+  const B=box();
   grains=Array.from({length:COUNT},(_,i)=>{
     const q=Math.random()<.65?spots[Math.floor(Math.random()*spots.length)]:{x:W/2,y:H/2,r:S*.45};
     let x=q.x+gauss()*q.r,y=q.y+gauss()*q.r;
-    const B=box();
     if(x<B.l||x>B.r||y<B.t||y>B.b){x=B.l+Math.random()*(B.r-B.l);y=B.t+Math.random()*(B.b-B.t);}
-    return{x,y,vx:0,vy:0,s:SIZE,k:i%colors.length};
+    return G(x,y,0,0,i%colors.length);
   });
 }
 function resize(){
-  const ow=W,oh=H;d=Math.min(devicePixelRatio||1,2);
+  const ow=W,oh=H;d=Math.min(devicePixelRatio||1,1.5);
   W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;
+  barH=bar.offsetHeight;clampAll=true;dirty=true;
   if(!ow)scatter();
   else for(const p of grains){p.x*=W/ow;p.y*=H/oh;}
 }
@@ -72,42 +77,53 @@ function touch(){
 function undoLast(){
   const s=undo.pop();if(!s)return;
   moving.clear();clearSel();
-  grains=Array.from(s.kind,(kd,i)=>{
-    const p={x:s.x[i]*W,y:s.y[i]*H,vx:0,vy:0,s:SIZE};
-    if(typeof kd==='string')p.col=kd;else p.k=kd;
-    return p;
-  });
+  grains=Array.from(s.kind,(kd,i)=>typeof kd==='string'
+    ?G(s.x[i]*W,s.y[i]*H,0,0,-1,kd):G(s.x[i]*W,s.y[i]*H,0,0,kd));
+  clampAll=true;dirty=true;
   updateUndo();
 }
 $('undo').onclick=undoLast;
 const GREEN='#82af3c';
 let creep=false,creepR=30,creepTick=0;
+let head=new Int32Array(1),nxt=new Int32Array(1);
 function erode(){
-  const cell=creepR,r2=cell*cell,grid=new Map(),others=[];
-  for(const p of grains){
+  const cell=creepR,r2=cell*cell,B=box(),n=grains.length;
+  const gw=Math.ceil((B.r-B.l)/cell)+1,gh=Math.ceil((B.b-B.t)/cell)+1,gc=gw*gh;
+  if(head.length<gc)head=new Int32Array(gc);
+  if(nxt.length<n)nxt=new Int32Array(n);
+  head.fill(-1,0,gc);
+  const cl=(v,m)=>v<0?0:v>=m?m-1:v;
+  for(let i=0;i<n;i++){
+    const p=grains[i];
     if(p.col===GREEN){
-      const k=(Math.floor(p.x/cell)+5000)*20000+Math.floor(p.y/cell)+5000;
-      let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(p);
-    }else others.push(p);
-  }
-  for(const p of others){
-    const r=Math.random();
-    if(r<.0015){p.col=GREEN;delete p.k;continue;}
-    if(r>.05)continue;
-    const cx=Math.floor(p.x/cell),cy=Math.floor(p.y/cell);
-    let hit=false;
-    for(let i=-1;i<=1&&!hit;i++)for(let j=-1;j<=1&&!hit;j++){
-      const a=grid.get((cx+i+5000)*20000+cy+j+5000);if(!a)continue;
-      for(const q of a)if((q.x-p.x)**2+(q.y-p.y)**2<r2){hit=true;break;}
+      const ci=cl(Math.floor((p.x-B.l)/cell),gw)+cl(Math.floor((p.y-B.t)/cell),gh)*gw;
+      nxt[i]=head[ci];head[ci]=i;
     }
-    if(hit){p.col=GREEN;delete p.k;}
   }
+  let any=false;
+  for(let i=0;i<n;i++){
+    const p=grains[i];
+    if(p.col===GREEN)continue;
+    const r=Math.random();
+    if(r<.0025){p.col=GREEN;p.k=-1;any=true;continue;}
+    if(r>.08)continue;
+    const gx=cl(Math.floor((p.x-B.l)/cell),gw),gy=cl(Math.floor((p.y-B.t)/cell),gh);
+    let hit=false;
+    for(let a=Math.max(0,gx-1);a<=Math.min(gw-1,gx+1)&&!hit;a++)
+      for(let b=Math.max(0,gy-1);b<=Math.min(gh-1,gy+1)&&!hit;b++)
+        for(let q=head[a+b*gw];q>=0;q=nxt[q]){
+          const o=grains[q];
+          if((o.x-p.x)**2+(o.y-p.y)**2<r2){hit=true;break;}
+        }
+    if(hit){p.col=GREEN;p.k=-1;any=true;}
+  }
+  if(any)dirty=true;
 }
 addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&$('start').hidden){e.preventDefault();undoLast();}
 });
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{
-  tool=b.dataset.t;clearSel();
+  tool=b.dataset.t;clearSel();redraw();
   for(const o of document.querySelectorAll('[data-t]'))o.setAttribute('aria-pressed',o===b);
   document.getElementById('range').hidden=!['push','scatter','drop','erase'].includes(tool);
   $('colors').hidden=tool!=='drop';
@@ -117,7 +133,9 @@ function push(a,b){
   if(!len)return;
   const ux=(b.x-a.x)/len,uy=(b.y-a.y)/len;
   let hit=false;
+  const x0=Math.min(a.x,b.x)-R,x1=Math.max(a.x,b.x)+R,y0=Math.min(a.y,b.y)-R,y1=Math.max(a.y,b.y)+R;
   for(const p of grains){
+    if(p.x<x0||p.x>x1||p.y<y0||p.y>y1)continue;
     const x=p.x-a.x,y=p.y-a.y,u=x*ux+y*uy,w=y*ux-x*uy;
     if(Math.abs(w)>=R)continue;
     const h=Math.sqrt(R*R-w*w);
@@ -147,26 +165,33 @@ function swatches(){
 }
 $('pick').oninput=()=>setColor($('pick').value);
 function drop(m){
-  const R=size.value/z*.6;
+  const R=size.value/z*.6,B=box();
   const n=Math.max(1,Math.min(8,Math.round(Math.PI*R*R/(SIZE*SIZE)/6))),v=.4*Math.min(1,R/15);
   for(let i=0;i<n&&grains.length<MAX;i++){
     const an=Math.random()*Math.PI*2,q=Math.sqrt(Math.random())*R;
-    grains.push({x:m.x+Math.cos(an)*q-SIZE/2,y:m.y+Math.sin(an)*q-SIZE/2,vx:Math.cos(an)*v,vy:Math.sin(an)*v,s:SIZE,col:dropColor});
+    const x=Math.max(B.l,Math.min(B.r-SIZE,m.x+Math.cos(an)*q-SIZE/2)),y=Math.max(B.t,Math.min(B.b-SIZE,m.y+Math.sin(an)*q-SIZE/2));
+    grains.push(G(x,y,Math.cos(an)*v,Math.sin(an)*v,-1,dropColor));
   }
 }
 function erase(a,b){
-  const R=size.value/z,dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy;
-  const n0=grains.length;
-  grains=grains.filter(p=>{
-    const x=p.x+p.s/2-a.x,y=p.y+p.s/2-a.y,t=L?Math.max(0,Math.min(1,(x*dx+y*dy)/L)):0;
-    if(Math.hypot(x-dx*t,y-dy*t)>=R)return true;
-    moving.delete(p);return false;
-  });
-  if(grains.length<n0)touch();
+  const R=size.value/z,R2=R*R,dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy;
+  const x0=Math.min(a.x,b.x)-R-SIZE,x1=Math.max(a.x,b.x)+R+SIZE,y0=Math.min(a.y,b.y)-R-SIZE,y1=Math.max(a.y,b.y)+R+SIZE;
+  const n0=grains.length;let j=0;
+  for(let i=0;i<n0;i++){
+    const p=grains[i];
+    if(p.x>=x0&&p.x<=x1&&p.y>=y0&&p.y<=y1){
+      const x=p.x+p.s/2-a.x,y=p.y+p.s/2-a.y,t=L?Math.max(0,Math.min(1,(x*dx+y*dy)/L)):0;
+      const ex=x-dx*t,ey=y-dy*t;
+      if(ex*ex+ey*ey<R2){moving.delete(p);continue;}
+    }
+    grains[j++]=p;
+  }
+  grains.length=j;
+  if(j<n0)touch();
 }
 function nearest(m,max){
-  let best=null,bd=max;
-  for(const p of grains){const d=Math.hypot(p.x+p.s/2-m.x,p.y+p.s/2-m.y);if(d<bd){bd=d;best=p;}}
+  let best=null,bd=max*max;
+  for(const p of grains){const ex=p.x+p.s/2-m.x,ey=p.y+p.s/2-m.y,dd=ex*ex+ey*ey;if(dd<bd){bd=dd;best=p;}}
   return best;
 }
 function inside(p,poly){
@@ -180,11 +205,13 @@ function inside(p,poly){
 c.addEventListener('pointerdown',e=>{
   if(drag)return;
   c.setPointerCapture(e.pointerId);
-  const m=pos(e);drag={id:e.pointerId,last:m,mode:tool,snap:snapshot()};
+  redraw();
+  const m=pos(e);drag={id:e.pointerId,last:m,mode:tool,snap:tool==='select'?null:snapshot()};
   if(tool==='one'){drag.grain=nearest(m,(e.pointerType==='touch'?26:16)/z);hover=null;if(drag.grain)drag.grain.vx=drag.grain.vy=0;}
   if(tool==='erase')erase(m,m);
   if(tool==='select'){
-    if(sel.size&&(inside(m,loop)||nearest(m,14/z)&&sel.has(nearest(m,14/z))))drag.mode='move';
+    const nn=sel.size?nearest(m,14/z):null;
+    if(sel.size&&(inside(m,loop)||nn&&sel.has(nn))){drag.mode='move';drag.snap=snapshot();}
     else{clearSel();drag={id:e.pointerId,last:m,start:m,mode:'select'};}
   }
 });
@@ -202,6 +229,7 @@ c.addEventListener('pointermove',e=>{
 });
 for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{
   if(!drag||drag.id!==e.pointerId)return;
+  redraw();
   if(drag.mode==='select'){
     for(const p of grains)if(inside(p,loop)){p.vx=p.vy=0;sel.add(p);}
     if(!sel.size)loop=[];
@@ -209,50 +237,90 @@ for(const t of ['pointerup','pointercancel'])c.addEventListener(t,e=>{
   drag=null;
 });
 function box(){
+  if(!barH)barH=bar.offsetHeight;
   const V=(1-MIN)/2;
-  return{l:(8-W*V)/MIN,t:(8-H*V)/MIN,r:(W-8-W*V)/MIN,b:(H-document.querySelector('.bar').offsetHeight-24-H*V)/MIN};
+  return{l:(8-W*V)/MIN,t:(8-H*V)/MIN,r:(W-8-W*V)/MIN,b:(H-barH-24-H*V)/MIN};
 }
 function home(){z=tz=HOME;vx=tvx=W*(1-HOME)/2;vy=tvy=H*(1-HOME)/2;}
+const kb=[],cb=new Map();
+function fillGroup(col,a){
+  g.fillStyle=col;
+  for(let i=0;i<a.length;i++){const p=a[i];g.fillRect(p.x,p.y,p.s,p.s);}
+}
 function frame(){
-  z+=(tz-z)*.2;vx+=(tvx-vx)*.2;vy+=(tvy-vy)*.2;
-  for(const p of moving){
-    p.x+=(p.tx-p.x)*.35;p.y+=(p.ty-p.y)*.35;
-    if(Math.abs(p.tx-p.x)+Math.abs(p.ty-p.y)<.05){p.x=p.tx;p.y=p.ty;delete p.tx;delete p.ty;moving.delete(p);}
-  }
-  for(const p of grains){
-    if(p.vx||p.vy){
-      p.x+=p.vx;p.y+=p.vy;p.vx*=.9;p.vy*=.9;
-      if(Math.abs(p.vx)+Math.abs(p.vy)<.05)p.vx=p.vy=0;
-    }
-  }
-  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
-  g.setTransform(d*z,0,0,d*z,d*vx,d*vy);
-  if(drag&&drag.mode==='scatter'){
-    touch();
-    const R=size.value/z,m=drag.last;
+  if(Math.abs(tz-z)>1e-4||Math.abs(tvx-vx)>.02||Math.abs(tvy-vy)>.02){
+    z+=(tz-z)*.2;vx+=(tvx-vx)*.2;vy+=(tvy-vy)*.2;dirty=true;
+  }else if(z!==tz||vx!==tvx||vy!==tvy){z=tz;vx=tvx;vy=tvy;dirty=true;}
+  if(++fc%30===0){const h=bar.offsetHeight;if(h!==barH){barH=h;clampAll=true;dirty=true;}}
+  const B=box(),xmax=B.r-SIZE,ymax=B.b-SIZE;
+  if(clampAll){
+    clampAll=false;dirty=true;
     for(const p of grains){
-      const x=p.x-m.x,y=p.y-m.y,q=Math.hypot(x,y);
-      if(q>=R)continue;
-      const an=Math.random()*Math.PI*2,sp=(1-q/R)*3;
-      p.vx+=Math.cos(an)*sp+x/(q||1)*sp*.5;p.vy+=Math.sin(an)*sp+y/(q||1)*sp*.5;
+      p.x=Math.max(B.l,Math.min(xmax,p.x));p.y=Math.max(B.t,Math.min(ymax,p.y));
+      if(p.tx!==undefined){p.tx=Math.max(B.l,Math.min(xmax,p.tx));p.ty=Math.max(B.t,Math.min(ymax,p.ty));}
     }
   }
-  if(drag&&drag.mode==='drop'){touch();drop(drag.last);}
-  const B=box(),cx=x=>Math.max(B.l,Math.min(B.r-SIZE,x)),cy=y=>Math.max(B.t,Math.min(B.b-SIZE,y));
-  for(const p of grains){
-    if(p.x!==cx(p.x)){p.x=cx(p.x);p.vx*=-.5;}
-    if(p.y!==cy(p.y)){p.y=cy(p.y);p.vy*=-.5;}
-    if(p.tx!==undefined){p.tx=cx(p.tx);p.ty=cy(p.ty);}
+  if(drag){
+    dirty=true;
+    if(drag.mode==='scatter'){
+      touch();
+      const R=size.value/z,R2=R*R,m=drag.last;
+      for(const p of grains){
+        const x=p.x-m.x;if(x>=R||x<=-R)continue;
+        const y=p.y-m.y;if(y>=R||y<=-R)continue;
+        const q2=x*x+y*y;if(q2>=R2)continue;
+        const q=Math.sqrt(q2),an=Math.random()*Math.PI*2,sp=(1-q/R)*3;
+        p.vx+=Math.cos(an)*sp+x/(q||1)*sp*.5;p.vy+=Math.sin(an)*sp+y/(q||1)*sp*.5;
+      }
+    }
+    if(drag.mode==='drop'){touch();drop(drag.last);}
   }
-  if(creep&&++creepTick%6===0)erode();
-  colors.forEach((col,k)=>{
-    g.fillStyle=col;
-    for(const p of grains)if(p.k===k)g.fillRect(p.x,p.y,p.s,p.s);
-  });
-  let last;for(const p of grains)if(p.col){if(p.col!==last)g.fillStyle=last=p.col;g.fillRect(p.x,p.y,p.s,p.s);}
-  if(loop.length>1){
-    g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
-    g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
+  if(moving.size){
+    dirty=true;
+    for(const p of moving){
+      if(p.s!==undefined){
+        p.tx=Math.max(B.l,Math.min(xmax,p.tx));p.ty=Math.max(B.t,Math.min(ymax,p.ty));
+      }
+      p.x+=(p.tx-p.x)*.35;p.y+=(p.ty-p.y)*.35;
+      if(Math.abs(p.tx-p.x)+Math.abs(p.ty-p.y)<.05){p.x=p.tx;p.y=p.ty;p.tx=undefined;p.ty=undefined;moving.delete(p);}
+    }
+  }
+  let any=false;
+  for(let i=0,n=grains.length;i<n;i++){
+    const p=grains[i];
+    if(p.vx!==0||p.vy!==0){
+      any=true;
+      let x=p.x+p.vx,y=p.y+p.vy,u=p.vx*.9,v=p.vy*.9;
+      if(Math.abs(u)+Math.abs(v)<.05)u=v=0;
+      if(x<B.l){x=B.l;u*=-.5;}else if(x>xmax){x=xmax;u*=-.5;}
+      if(y<B.t){y=B.t;v*=-.5;}else if(y>ymax){y=ymax;v*=-.5;}
+      p.x=x;p.y=y;p.vx=u;p.vy=v;
+    }
+  }
+  if(any)dirty=true;
+  if(creep&&grains.length&&++creepTick%10===0)erode();
+  if(dirty){
+    dirty=false;changed=true;
+    g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
+    g.setTransform(d*z,0,0,d*z,d*vx,d*vy);
+    const vl=-vx/z-SIZE,vr=(W-vx)/z,vt=-vy/z-SIZE,vb=(H-vy)/z;
+    kb.forEach(a=>{a.length=0;});
+    for(const a of cb.values())a.length=0;
+    let lc,lb;
+    for(const p of grains){
+      const x=p.x,y=p.y;
+      if(x<vl||x>vr||y<vt||y>vb)continue;
+      if(p.col!==undefined){
+        if(p.col!==lc){lc=p.col;lb=cb.get(lc);if(!lb)cb.set(lc,lb=[]);}
+        lb.push(p);
+      }else(kb[p.k]||(kb[p.k]=[])).push(p);
+    }
+    kb.forEach((a,k)=>{if(a.length)fillGroup(colors[k],a);});
+    for(const [col,a] of cb)if(a.length)fillGroup(col,a);
+    if(loop.length>1){
+      g.strokeStyle='#666';g.lineWidth=1/z;g.setLineDash([6/z,4/z]);
+      g.beginPath();loop.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke();
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -275,13 +343,13 @@ $('lang').onchange=()=>{
 $('go').onclick=()=>{
   COUNT=+$('count').value;MAX=Math.max(+$('maxg').value,COUNT);SIZE=+$('grain').value;colors=palettes[$('palette').value];
   document.body.style.background=$('back_color').value;
-  home();moving.clear();clearSel();undo.length=0;updateUndo();
+  home();moving.clear();clearSel();undo.length=0;updateUndo();clampAll=true;dirty=true;
   creep=$('init').value==='creep';
   if($('init').value==='empty')grains=[];
   else scatter();
   if(creep){
     creepR=SIZE*6;
-    for(const p of grains){p.col=GREEN;delete p.k;}
+    for(const p of grains){p.col=GREEN;p.k=-1;}
   }
   $('start').hidden=true;
 };
@@ -297,8 +365,17 @@ function save(){
   data.lang=$('lang').value;
   if(playing){
     Object.assign(data,used);
-    data.sand=grains.flatMap(p=>[+(p.x/W).toFixed(4),+(p.y/H).toFixed(4)]);
-    data.kinds=grains.map(p=>p.col??p.k);
+    const n=grains.length,sand=new Array(n*2),kinds=new Array(n),cols=[],ci=new Map();
+    for(let i=0;i<n;i++){
+      const p=grains[i];
+      sand[i*2]=Math.round(p.x/W*1e4)/1e4;sand[i*2+1]=Math.round(p.y/H*1e4)/1e4;
+      if(p.col!==undefined){
+        let idx=ci.get(p.col);
+        if(idx===undefined){idx=cols.length;cols.push(p.col);ci.set(p.col,idx);}
+        kinds[i]=-1-idx;
+      }else kinds[i]=p.k;
+    }
+    data.sand=sand;data.kinds=kinds;data.cols=cols;
     delete data.drops;
   }
   saved=data;
@@ -318,12 +395,19 @@ $('resume').onclick=()=>{
   for(const id of IDS.slice(1))if(saved[id])$(id).value=saved[id];
   const sand=saved.sand,drops=saved.drops||[],kinds=saved.kinds;
   start();apply();
-  grains=Array.from({length:sand.length/2},(_,i)=>({x:sand[i*2]*W,y:sand[i*2+1]*H,vx:0,vy:0,s:SIZE,k:i%colors.length}));
+  grains=Array.from({length:sand.length/2},(_,i)=>G(sand[i*2]*W,sand[i*2+1]*H,0,0,i%colors.length));
   const first=grains.length-drops.length;
-  drops.forEach((col,i)=>{const p=grains[first+i];p.col=col;delete p.k;});
-  if(kinds)grains.forEach((p,i)=>{
-    if(typeof kinds[i]==='string'){p.col=kinds[i];delete p.k;}else p.k=kinds[i];
-  });
+  drops.forEach((col,i)=>{const p=grains[first+i];p.col=col;p.k=-1;});
+  if(kinds){
+    const cols=saved.cols||[];
+    grains.forEach((p,i)=>{
+      const kd=kinds[i];
+      if(typeof kd==='string'){p.col=kd;p.k=-1;}
+      else if(kd<0){p.col=cols[-1-kd];p.k=-1;}
+      else p.k=kd;
+    });
+  }
+  clampAll=true;dirty=true;
 };
 $('back').onclick=()=>{save();playing=false;clearSel();$('start').hidden=false;};
 const language=$('lang').onchange;
@@ -334,6 +418,6 @@ if(saved){
   if(saved.lang==='en')language();
 }
 $('resume').disabled=!(saved&&saved.sand);
-setInterval(()=>{if(playing)save();},3000);
+setInterval(()=>{if(playing&&changed&&!drag){changed=false;save();}},3000);
 addEventListener('pagehide',()=>{if(playing)save();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)save();});
